@@ -1,6 +1,6 @@
 # Recommended first-run Windows acceptance checklist
 
-Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your primary data. Save screenshots/logs and exact package SHA-256 for each checked item. A green CI run alone is insufficient to establish complete portability. Main workflow publishing does not enforce manual acceptance or require an accepted fingerprint in b1r4; complete these checks before relying on the package or distributing it publicly. The separate installer-only acceptance checkbox is retained. Keep failed runs and previous releases unchanged.
+Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your primary data. Save screenshots/logs and exact package SHA-256 for each checked item. A green CI run alone is insufficient to establish complete portability. Main workflow publishing does not enforce manual acceptance or require an accepted fingerprint in b1r5; complete these checks before relying on the package or distributing it publicly. The separate installer-only acceptance checkbox is retained. Keep failed runs and previous releases unchanged.
 
 ## Native (manual acceptance)
 - [ ] Workflow with NATIVE succeeds (publish=false for test artifacts; true for direct publication); source commit, version, binary and source hashes recorded.
@@ -27,8 +27,8 @@ Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your prim
 
 | Field | Initial state |
 |---|---|
-| Builder revision | b1r4 |
-| Upstream tag / commit | Not yet built in Windows |
+| Builder revision | b1r5 |
+| Upstream tag / commit | v2.5.1 compiled on Windows in b1r4; see run record for commit |
 | Mode / engine | NATIVE default; PAF experimental |
 | GitHub run URL | Pending |
 | Test fingerprint / package digest | Pending |
@@ -46,6 +46,8 @@ Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your prim
 - Python syntax compilation passed.
 - Both workflow files parsed as YAML and include manual dispatch. This is not GitHub Actions schema/runtime verification.
 - Go launcher cross-compiled to Windows x64 GUI PE32+ on Linux; icon embedding and real execution not tested here. No compiled launcher is shipped in the builder ZIP.
-- Full upstream source checkout, Windows build, runtime, service, installer compilation and Platform updater testing not executed in preparation environment. No successful Windows build or production readiness claimed.
+- Full upstream source checkout, Windows build, runtime, service, installer compilation and Platform updater testing not executed in preparation environment. No successful end-to-end Windows run or production readiness claimed.
 
-- b1r4: main workflow review gate and accepted fingerprint input removed; automatic fingerprint and validation/publishing order retained. See the workflow regression tests and local validation report for current results. Full Windows execution of b1r4 is pending.
+- b1r4: main workflow review gate and accepted fingerprint input removed; automatic fingerprint and validation/publishing order retained. See the workflow regression tests and local validation report for current results. Windows run 127824254766 passed all 27 tests, compiled Wox and its file index service, and completed staging; smoke harness failed before Wox launch.
+
+- b1r5: local profile variable renamed, early PowerShell setup preflight added, registry missing-key handling corrected, no-package staging rejected and synthetic smoke logs retained on failure. See `VALIDATION-b1r5.md`. Windows rerun pending.

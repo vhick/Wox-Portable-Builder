@@ -1,13 +1,14 @@
+param([switch]$PreflightOnly)
 $ErrorActionPreference='Stop'
 # Execute the package in isolated runner directories; never test on a real host profile.
 # This is a startup/storage/relocation test, NOT a graceful-exit or functional UI test.
 $r=Get-Content work/record.json -Raw | ConvertFrom-Json
 $root=(Resolve-Path work).Path
-$fake=Join-Path $root 'smoke-host'; New-Item -ItemType Directory -Path $fake | Out-Null
-$home=Join-Path $fake 'profile'; New-Item -ItemType Directory -Path "$home/.wox" -Force | Out-Null
-Set-Content "$home/.wox/vl-host-sentinel.txt" 'unrelated host data' -NoNewline
-$env:USERPROFILE=$home
-$env:HOME=$home
+$fake=Join-Path $root $(if($PreflightOnly){'smoke-preflight-host'}else{'smoke-host'}); New-Item -ItemType Directory -Path $fake | Out-Null
+$smokeProfile=Join-Path $fake 'profile'; New-Item -ItemType Directory -Path "$smokeProfile/.wox" -Force | Out-Null
+Set-Content "$smokeProfile/.wox/vl-host-sentinel.txt" 'unrelated host data' -NoNewline
+$env:USERPROFILE=$smokeProfile
+$env:HOME=$smokeProfile
 $env:APPDATA=Join-Path $fake 'Roaming'; $env:LOCALAPPDATA=Join-Path $fake 'Local'
 $env:TEMP=Join-Path $fake 'Temp'; $env:TMP=$env:TEMP
 foreach($d in @($env:APPDATA,$env:LOCALAPPDATA,$env:TEMP)){New-Item -ItemType Directory -Path $d -Force | Out-Null}
@@ -32,19 +33,39 @@ function Start-And-Check([string]$entry,[string]$binary,[string]$user){
       $db=@(Get-ChildItem "$user/profile" -Recurse -File -Filter '*.db' -ErrorAction SilentlyContinue)
       if((@(Get-ChildItem "$user/machine/log" -File -Filter "*.log" -ErrorAction SilentlyContinue).Count -gt 0) -and $db.Count -and @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $binary).Count){$ok=$true;break}
     }
-    if(!$ok){throw 'Runtime smoke failed: missing log/database or no live process; inspect diagnostic logs'}
-    if(@(Get-ChildItem "$home/.wox" -Force).Count -ne 1 -or (Get-Content "$home/.wox/vl-host-sentinel.txt" -Raw) -ne 'unrelated host data'){throw 'Unexpected host .wox changes'}
+    if(!$ok){
+      $logCount=@(Get-ChildItem "$user/machine/log" -File -Filter '*.log' -ErrorAction SilentlyContinue).Count
+      $processCount=@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $binary).Count
+      Write-Host "Runtime smoke: logs=$logCount databases=$($db.Count) liveProcesses=$processCount path=$user"
+      throw 'Runtime smoke failed: missing log/database or no live process; inspect diagnostic logs'
+    }
+    if(@(Get-ChildItem "$smokeProfile/.wox" -Force).Count -ne 1 -or (Get-Content "$smokeProfile/.wox/vl-host-sentinel.txt" -Raw) -ne 'unrelated host data'){throw 'Unexpected host .wox changes'}
   }finally{Stop-Owned $binary}
 }
 function Registry-Snapshot {
   $result=@()
   foreach($key in @('HKCU\Software\Classes\wox','HKCU\Software\Classes\.wox')){
-    $result+=@(& reg.exe query $key /s 2>$null)
+    # Missing keys are normal; do not leave a spurious native exit code of 1.
+    $providerPath=$key -replace '^HKCU\\','HKCU:\'
+    if(Test-Path -LiteralPath $providerPath){
+      $lines=@(& reg.exe query $key /s)
+      if($LASTEXITCODE -ne 0){throw "Registry snapshot failed for $key (exit $LASTEXITCODE)"}
+      $result+=$lines
+    }else{$result+="ABSENT: $key"}
   }
   return ($result -join "`n")
 }
 $registryBefore=Registry-Snapshot
+if($PreflightOnly){
+  if($env:USERPROFILE -ne $smokeProfile -or $env:HOME -ne $smokeProfile -or
+      (Get-Content "$smokeProfile/.wox/vl-host-sentinel.txt" -Raw) -ne 'unrelated host data'){
+    throw 'Smoke preflight failed: isolated profile setup mismatch'
+  }
+  Write-Host 'PowerShell smoke preflight passed (isolated profile and registry snapshot; no application execution).'
+  return
+}
 $roots=@(Get-ChildItem work/stage -Directory)
+if(!$roots.Count){throw 'No staged packages to validate'}
 foreach($pkg in $roots){
   $target=Join-Path $root ('smoke '+$pkg.Name); Copy-Item $pkg.FullName $target -Recurse
   $isPaf=$pkg.Name -eq 'WoxPortable.vl'

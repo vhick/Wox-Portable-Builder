@@ -61,6 +61,10 @@ jobs:
           if($env:WOX_TAG){$argsList+=@('--tag',$env:WOX_TAG)}
           if($env:FORCE_BUILD -eq 'true'){$argsList+='--force'}
           python @argsList
+      - name: Preflight Windows smoke harness
+        if: steps.resolve.outputs.skip != 'true'
+        shell: pwsh
+        run: ./scripts/smoke.ps1 -PreflightOnly
       - name: Apply source portability adapter
         if: steps.resolve.outputs.skip != 'true'
         run: python scripts/portable.py work/upstream
@@ -190,5 +194,7 @@ jobs:
             work/tools.json
             work/upstream-build-core.yml
             work/source-identity.json
+            work/smoke */**/machine/log/*.log
+            work/relocated */**/machine/log/*.log
           retention-days: 3
           if-no-files-found: ignore

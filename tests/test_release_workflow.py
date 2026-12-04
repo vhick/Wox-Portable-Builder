@@ -60,7 +60,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('steps.resolve.outputs.fingerprint', step['with']['name'])
         self.assertIn('work/record.json', step['with']['path'])
         self.assertIn('failure()', self.by_name['Preserve diagnostics after failed build']['if'])
-        self.assertEqual(self.config['revision'], 'b1r4')
+        self.assertEqual(self.config['revision'], 'b1r5')
 
     def test_native_skips_only_optional_installer_steps(self):
         for name in ('Compile optional PortableApps launcher and icons',
