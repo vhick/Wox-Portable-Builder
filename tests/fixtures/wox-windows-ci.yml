@@ -1,0 +1,40 @@
+# Reduced structural fixture from v2.5.1 Windows job, not a complete upstream file.
+on: workflow_dispatch
+jobs:
+  build_macos_arm64:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/setup-node@v6
+        with: {node-version: 22}
+  build_windows_amd64:
+    runs-on: windows-latest
+    steps:
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: wox.core/go.mod
+          cache: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.6.0
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.0.1
+        with:
+          enable-cache: false
+      - name: Build
+        shell: bash
+        run: make build WINDOW_HOOK_REQUIRE_32=1
+  build_linux_amd64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v6
+        with: {node-version: 20}

@@ -61,19 +61,20 @@ def resolve(a):
     license_paths=[p for p in SRC.iterdir() if p.is_file() and p.name.lower() in ('license','license.txt','license.md','copying')]
     if len(license_paths)!=1 or 'GNU GENERAL PUBLIC LICENSE' not in license_paths[0].read_text(errors='replace'): raise ValueError('License changed or missing')
     go=(SRC/'wox.core/go.mod').read_text(); go_ver=re.search(r'^go (\d+\.\d+(?:\.\d+)?)$',go,re.M).group(1)
-    ci=(SRC/'.github/workflows/build-core.yml').read_text(); win=ci.split('  build_windows_amd64:\n',1)[1].split('  build_linux_amd64:\n',1)[0]
-    def ci_version(action,key):
-        m=re.search(r'uses:\s*'+re.escape(action)+r'@([^\s]+)\s+with:\s*'+re.escape(key)+r':\s*["\']?([\d.]+)',win)
-        if not m: raise ValueError('Toolchain declaration changed: '+action)
-        return m.group(2)
-    node=ci_version('actions/setup-node','node-version'); pnpm=ci_version('pnpm/action-setup','version'); py=ci_version('actions/setup-python','python-version')
-    uv=re.search(r'uses:\s*astral-sh/setup-uv@v(\d+\.\d+\.\d+)',win).group(1)
+    ci_path=SRC/'.github/workflows/build-core.yml'
+    # Keep the actual source declaration and commit for diagnosis even if parsing fails.
+    shutil.copyfile(ci_path, WORK/'upstream-build-core.yml')
+    (WORK/'source-identity.json').write_text(json.dumps({'tag':tag,'commit':commit,'workflow_sha256':sha(ci_path)},indent=2),encoding='utf-8')
+    print(f'Resolved {tag} at {commit}',flush=True)
+    from toolchain import windows_toolchain
+    tc=windows_toolchain(ci_path.read_text(encoding='utf-8-sig'))
+    node,pnpm,py,uv=(tc[k] for k in ('node','pnpm','python','uv_action'))
+    print('Windows toolchain: '+json.dumps(tc),flush=True)
     projects=list((SRC/'wox.core/plugin/thirdparty/flow/dotnet/hostapp').glob('*.csproj'))
     if len(projects)!=1: raise ValueError('Flow host project contract changed')
     tfm=ET.parse(projects[0]).findtext('.//TargetFramework'); dotnet=re.match(r'net(\d+\.\d+)-windows',tfm).group(1)+'.x'
     version=(SRC/'wox.core/updater/version.go').read_text()
     if not re.search(r'CURRENT_VERSION\s*=\s*"'+re.escape(tag[1:])+r'"',version): raise ValueError('Release version/source mismatch')
-    if 'WINDOW_HOOK_REQUIRE_32=1' not in win or 'make build' not in win: raise ValueError('Windows build recipe changed')
     builder=run('git','rev-parse','HEAD'); builder_tree=run('git','rev-parse','HEAD^{tree}')
     r={'upstream':repo,'tag':tag,'commit':commit,'release_id':rel['id'],'builder_commit':builder,'builder_tree':builder_tree,'revision':CONFIG['revision'],'mode':a.mode,'engine':a.engine if a.mode!='NATIVE' else 'none','go':go_ver,'node':node,'pnpm':pnpm,'python':py,'uv_action':uv,'dotnet':dotnet,'license':license_paths[0].name,'shared':CONFIG['shared']}
     fingerprint=hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest(); r['fingerprint']=fingerprint
