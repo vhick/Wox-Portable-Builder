@@ -1,4 +1,6 @@
-# Wox Portable Builder (VL) — b1r1
+# Wox Portable Builder (VL) — b1r2
+
+Revision b1r2 fixes the Windows regression-test failure in run 127772299318. Python normalizes ZIP backslashes; the validator now checks original names, and malformed test archives are created without platform-dependent filename rewriting. No source portability, toolchain, workflow or shared-action changes.
 
 Independent Windows x64 source builder. Default: **NATIVE**, test only. This kit is a first-run candidate, not a confirmed production baseline. It contains build scripts, not precompiled Wox. No fork, PAT, manual compiler installation, or Git metadata setup needed. Read `docs/AUDIT.md` and `docs/ACCEPTANCE.md` before publishing.
 
@@ -7,7 +9,7 @@ Independent Windows x64 source builder. Default: **NATIVE**, test only. This kit
 1. Extract this builder ZIP into a temporary folder. In GitHub Desktop choose File → New repository.
 2. Name it `Wox-Portable-Builder`; choose the parent folder. Do not initialize a duplicate README if possible. Create repository.
 3. Open the newly created repository folder and copy **all** kit contents into it, including the hidden `.github` directory, `.gitignore` and `.gitattributes`. Do not replace its `.git` directory. Verify `.github/workflows/build.yml` is present.
-4. GitHub Desktop: review changes; commit to main. Suggested message: `Add Wox native portable builder b1r1 with guarded User storage and shared actions`.
+4. GitHub Desktop: review changes; commit to main. Suggested message: `Fix Windows ZIP validation regression in Wox builder b1r2`.
 5. Select Publish repository. Keep private if desired (private Windows Actions minutes are metered); public releases are visible to everyone. Public distribution must satisfy GPL and third-party terms. No automatic visibility changes.
 6. On GitHub open Actions → Build Wox Portable → Run workflow. Use default branch, NATIVE, custom-nsis (ignored), blank upstream_tag, force=false, publish=false, blank accepted_fingerprint. If Actions are disabled, enable them for the repository; permit the specified shared actions. Only run trusted commits.
 7. Open the run. After green completion, download `Wox-portable-TEST-…` under Artifacts. Extract the artifact, then the `*-Native.zip` into a fresh writable directory. Keep the matching `*-Source.zip`, `BUILD-RECORD.json`, and checksums.
@@ -41,7 +43,7 @@ Folders are created by Wox on first run. All central Wox data paths are redirect
 
 Stable upstream tags use `vX.Y.Z`; no prereleases. Blank resolves highest suitable stable version from the newest 100 releases. A new release may be built without changing scripts if audited contracts remain compatible. Exact tag can select an older version. The resolver records source commit, release ID, builder tree, mode, engine, shared pins and detected version constraints. CI records actual compiler/tool versions and binary/source digests. It is traceable, not bit-for-bit reproducible: runner, compatible SDK patches and upstream downloads can change.
 
-The workflow uses bounded retries and fails on incompatible source/manifest layout rather than guessing. Existing complete production release asset names for the same fingerprint can skip a duplicate build; force bypasses that check, not publisher safety. This is not a cryptographic revalidation of an existing release. Do not use force to overwrite a published release. Test builds rerun deliberately; no cross-run build cache in b1r1. Single Windows job uses contents:write for the publisher (including test runs); checkout credentials are not persisted and token only explicitly passed to API/publisher steps. Review trusted upstream source before execution. Protect default branch; no pull_request builds.
+The workflow uses bounded retries and fails on incompatible source/manifest layout rather than guessing. Existing complete production release asset names for the same fingerprint can skip a duplicate build; force bypasses that check, not publisher safety. This is not a cryptographic revalidation of an existing release. Do not use force to overwrite a published release. Test builds rerun deliberately; no cross-run build cache in b1r2. Single Windows job uses contents:write for the publisher (including test runs); checkout credentials are not persisted and token only explicitly passed to API/publisher steps. Review trusted upstream source before execution. Protect default branch; no pull_request builds.
 
 After test completion, use the fingerprint in `work/record.json` and complete manual acceptance and licensing review. Rerun same builder commit, exact tag, mode and engine with publish=true and accepted_fingerprint equal to the complete fingerprint. Production recompiles and reruns smoke; a fingerprint is a source/configuration identity, not a signature or a proof that rebuilt binary bytes match the test. Compare recorded tool versions and final hashes; retain logs externally if needed. Shared publisher dry-run precedes publishing. Retention target 3, pruning disabled. Production release contains packages and corresponding source; publisher produces checksums. No redundant production artifact upload. No automatic release scheduling.
 
@@ -59,4 +61,4 @@ Only applicable to a prior accepted production PortableApps ZIP. Actions → Reb
 - `OFFICIAL_HELP_MISSING`: staging must contain root help.html. Fix staging; do not swap engine silently.
 - AppID conflict: do not disable PortableApps updater. Check official catalog and Platform source; manually confirm menu and updater behavior before production.
 - Shared actions: exact commits pinned in workflows and config. Check new releases manually, test both engines and publisher dry-run before updating. v1.0.0 packager is a rollback candidate for its supported features only; not assumed to support official engine. No unverified fallback.
-- Review `docs/AUDIT.md` and `docs/ACCEPTANCE.md` on every substantial change. Keep known-good release tag, source archive, actual tool versions, checksums and test evidence. b1r1 has no Windows-confirmed baseline yet.
+- Review `docs/AUDIT.md` and `docs/ACCEPTANCE.md` on every substantial change. Keep known-good release tag, source archive, actual tool versions, checksums and test evidence. b1r2 has no Windows-confirmed baseline yet.

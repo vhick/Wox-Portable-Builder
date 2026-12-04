@@ -4,10 +4,17 @@ from pathlib import Path, PurePosixPath
 from build import ROOT, WORK, DIST, CONFIG, sha, pe, api, run, output
 
 def safe_extract(z, dest):
+    # ZipInfo.filename is normalized by CPython on Windows (and may be
+    # truncated at NUL). Validate the original central-directory name first.
+    # Use ZIP's forward-slash convention on every operating system.
     seen=set()
     for i in z.infolist():
-        name=i.filename; p=PurePosixPath(name)
-        if not p.parts or p.is_absolute() or '\\' in name or any(x in ('..','.') or ':' in x for x in p.parts) or stat.S_ISLNK(i.external_attr >> 16): raise ValueError('Unsafe ZIP path')
+        name=i.orig_filename
+        parts=name.removesuffix('/').split('/')
+        if (name != i.filename or not name or '\\' in name or
+                any(not part or part in ('.','..') or ':' in part or '\x00' in part
+                    for part in parts) or stat.S_ISLNK(i.external_attr >> 16)):
+            raise ValueError(f'Unsafe ZIP path: {name!r}')
         key=name.rstrip('/').casefold()
         if key in seen: raise ValueError('Duplicate ZIP path')
         seen.add(key)

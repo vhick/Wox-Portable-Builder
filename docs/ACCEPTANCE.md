@@ -27,7 +27,7 @@ Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your prim
 
 | Field | Initial state |
 |---|---|
-| Builder revision | b1r1 |
+| Builder revision | b1r2 |
 | Upstream tag / commit | Not yet built in Windows |
 | Mode / engine | NATIVE default; PAF experimental |
 | GitHub run URL | Pending |
@@ -40,7 +40,8 @@ Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your prim
 
 ## Local validation evidence, 4 December 2026
 
-- Ten synthetic Python regression tests passed (stable tags, five patch adapters, contract rejection, ZIP empty directories, archive traversal, PE rejection).
+- b1r1 Windows run 127772299318: 9 of 10 tests passed; ZIP traversal test failed before upstream retrieval.
+- b1r2: 12 Python regression tests passed locally on Linux, including raw malformed ZIP names, simulated Windows separator normalization, duplicate paths and symlinks. Real Windows rerun pending.
 - Python syntax compilation passed.
 - Both workflow files parsed as YAML and include manual dispatch. This is not GitHub Actions schema/runtime verification.
 - Go launcher cross-compiled to Windows x64 GUI PE32+ on Linux; icon embedding and real execution not tested here. No compiled launcher is shipped in the builder ZIP.
