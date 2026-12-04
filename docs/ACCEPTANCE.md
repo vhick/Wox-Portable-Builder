@@ -1,0 +1,47 @@
+# Required first-run Windows acceptance checklist
+
+Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your primary data. Save screenshots/logs and exact package SHA-256 for each checked item. A green CI run alone is insufficient. Keep failed runs and previous releases unchanged.
+
+## Native (mandatory)
+- [ ] Workflow with NATIVE, publish=false succeeds; source commit, version, binary and source hashes recorded.
+- [ ] Start Wox.exe; open launcher, change hotkey/theme, install a trusted plugin; test search, notes and settings; exit through tray and verify all related processes end.
+- [ ] Inspect User/profile and User/machine. Settings, DB, cache, logs, runtime/host files and index are present as applicable. No unexpected changes to existing host `.wox`, registry file associations, startup or scheduled tasks.
+- [ ] Use Process Monitor with process-tree filters; check file creation, registry and child processes. Review any writes beyond package, including temp, credentials, downloaded runtimes and plugin paths. Never remove unrelated data. If persistent writes occur, identify precise owned paths and add source-level fixes or documented limitations before production.
+- [ ] Create a file, an empty directory and a nested empty directory tree in User. Restart, verify settings and content; test an abnormal exit on a disposable copy and verify DB recovery and no loss. Do not pull removable storage while running.
+- [ ] Move closed folder to a path with spaces and then another drive letter. Confirm DB, settings, plugin state, file search and empty directories persist. Reconfigure absolute paths where needed; rebuild stale machine-specific index.
+- [ ] Start twice; verify native instance forwarding. Test simultaneous standard host Wox and independent package without corrupting either; hotkey conflicts may require reconfiguration. Test separate portable copies only with separate data directories; do not share live DB.
+- [ ] Verify upstream auto-update cannot replace modified executable. Test actual app exit, not just forced termination.
+- [ ] Test ordinary indexing without service; verify indexed folder results. Optional Fast Indexing: snapshot services, approve admin install only if required, inspect image path and permissions, verify service coexistence, test removal through supported UI, then move folder. Do not enable if unsafe or unsigned service blocked.
+- [ ] Backup entire User, test update to new package in new directory and rollback with matching snapshot. Verify empty directories, notes, plugin settings, DB, old binary untouched. No irreversible data migration without backup.
+- [ ] Review dependency redistribution terms and complete corresponding-source assets. Review unsigned binary alerts; no bypass.
+
+## PortableApps (only when PORTABLEAPPS or BOTH selected)
+- [ ] Run custom-nsis and official separately; both generate one selected installer, matching WoxPortable.vl ID, launcher and payload. Verify authentic upstream icon and root help.html. Review shared provenance JSON and SHA-256.
+- [ ] Check official PortableApps catalog and updater data, record current Platform version and official support status (unverified initially). Install both editions separately in disposable Platform folders; menu displays Wox Portable (VL), launches WoxPortable.exe. Check updater does not try to replace this package; unrelated official apps remain eligible. If an official Wox package exists, test coexistence. Do not disable updater.
+- [ ] Run actual installers (clean install, reinstall, upgrade) with nonempty Data/User and empty directory tree; confirm settings and DB survive. Verify old app-owned binaries removed/replaced safely; no unrelated host or user files touched. Confirm exact folder and appinfo identity survive both engines.
+- [ ] Test relocation, child processes, CLI forwarding, exit, crash and restart as above. Test help preservation and official missing-help preflight on throwaway staging, not production.
+- [ ] Test installer-only with prior accepted production ZIP, verify checksums, source record, engine, install and upgrade. Wrong hash and wrong AppID must fail.
+- [ ] If migrating a legacy independent package, verify ownership; copy backed-up data to new root, preserve old package until acceptance. Never alter official package automatically.
+
+## Known-good record (fill after real tests)
+
+| Field | Initial state |
+|---|---|
+| Builder revision | b1r1 |
+| Upstream tag / commit | Not yet built in Windows |
+| Mode / engine | NATIVE default; PAF experimental |
+| GitHub run URL | Pending |
+| Test fingerprint / package digest | Pending |
+| Tool versions / patched tree | Pending |
+| Actual startup, graceful exit, relocation | Pending |
+| Real installation and update, updater isolation | Pending / NATIVE not applicable |
+| GPL corresponding-source review | Pending |
+| Acceptance owner/date | Pending |
+
+## Local validation evidence, 4 December 2026
+
+- Ten synthetic Python regression tests passed (stable tags, five patch adapters, contract rejection, ZIP empty directories, archive traversal, PE rejection).
+- Python syntax compilation passed.
+- Both workflow files parsed as YAML and include manual dispatch. This is not GitHub Actions schema/runtime verification.
+- Go launcher cross-compiled to Windows x64 GUI PE32+ on Linux; icon embedding and real execution not tested here. No compiled launcher is shipped in the builder ZIP.
+- Full upstream source checkout, Windows build, runtime, service, installer compilation and Platform updater testing not executed in preparation environment. No successful Windows build or production readiness claimed.

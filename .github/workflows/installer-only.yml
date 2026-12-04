@@ -1,0 +1,101 @@
+name: Rebuild Wox Installer Only
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Prior validated production release tag
+        required: true
+        type: string
+      zip_asset:
+        description: Exact PortableApps ZIP asset filename
+        required: true
+        type: string
+      zip_sha256:
+        description: Expected ZIP SHA-256 from accepted release
+        required: true
+        type: string
+      engine:
+        description: Selected installer engine
+        type: choice
+        options: [custom-nsis, official]
+        default: custom-nsis
+      publish:
+        description: Publish after selected-engine acceptance testing
+        type: boolean
+        default: false
+      accepted:
+        description: Confirm real install, upgrade and updater isolation tests passed for this engine
+        type: boolean
+        default: false
+concurrency:
+  group: wox-portable-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Require acceptance before production
+        if: inputs.publish && !inputs.accepted
+        run: throw 'Run installer test and manual acceptance before production publishing.'
+      - name: Validate prior release and unpack staging
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_TAG: ${{ inputs.release_tag }}
+          OLD_ASSET: ${{ inputs.zip_asset }}
+          OLD_SHA: ${{ inputs.zip_sha256 }}
+          INSTALL_ENGINE: ${{ inputs.engine }}
+        run: python scripts/repackage.py
+      - name: Shared installer build
+        id: installer
+        uses: vhick/Portable-Package-Builder@9bf686ec29a46073ca3c27638e62862eb8cc9079
+        with:
+          source-dir: work/stage/WoxPortable.vl
+          output-dir: dist
+          engine: ${{ inputs.engine }}
+          running-exe: App\Wox\Wox.exe
+          package-revision: b1r1-installer
+      - name: Verify installer
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.installer.outputs.installer-file }}
+          DIGEST: ${{ steps.installer.outputs.installer-sha256 }}
+          APP_ID: ${{ steps.installer.outputs.app-id }}
+        run: ./scripts/installer-check.ps1 -Installer $env:INSTALLER -ExpectedSha $env:DIGEST -AppId $env:APP_ID
+      - run: python scripts/build.py checksums
+      - name: Publisher dry run
+        if: inputs.publish
+        uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
+        with:
+          files: 'dist/*.zip;dist/*.paf.exe'
+          tag: ${{ steps.prior.outputs.tag }}
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'true'
+      - name: Publish installer and corresponding source only
+        if: inputs.publish
+        uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
+        with:
+          files: 'dist/*.zip;dist/*.paf.exe'
+          tag: ${{ steps.prior.outputs.tag }}
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'false'
+      - name: Test artifact
+        if: '!inputs.publish'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wox-installer-TEST
+          path: dist/
+          retention-days: 5

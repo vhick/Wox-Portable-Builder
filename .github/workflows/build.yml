@@ -1,0 +1,201 @@
+name: Build Wox Portable
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Package mode
+        type: choice
+        options: [NATIVE, PORTABLEAPPS, BOTH]
+        default: NATIVE
+      engine:
+        description: Installer engine (ignored for NATIVE)
+        type: choice
+        options: [custom-nsis, official]
+        default: custom-nsis
+      upstream_tag:
+        description: Optional exact stable tag (blank resolves latest)
+        type: string
+        default: ''
+      force:
+        description: Rebuild even if a matching release exists
+        type: boolean
+        default: false
+      publish:
+        description: Publish production release (requires review fingerprint)
+        type: boolean
+        default: false
+      accepted_fingerprint:
+        description: Exact fingerprint from a tested build, after manual acceptance and license review
+        type: string
+        default: ''
+concurrency:
+  group: wox-portable-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Local regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Resolve release and exact source
+        id: resolve
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WOX_TAG: ${{ inputs.upstream_tag }}
+          WOX_MODE: ${{ inputs.mode }}
+          WOX_ENGINE: ${{ inputs.engine }}
+          FORCE_BUILD: ${{ inputs.force }}
+        run: |
+          $argsList=@('scripts/build.py','resolve','--mode',$env:WOX_MODE,'--engine',$env:WOX_ENGINE)
+          if($env:WOX_TAG){$argsList+=@('--tag',$env:WOX_TAG)}
+          if($env:FORCE_BUILD -eq 'true'){$argsList+='--force'}
+          python @argsList
+      - name: Production review gate
+        if: steps.resolve.outputs.skip != 'true' && inputs.publish
+        shell: pwsh
+        env:
+          ACCEPTED: ${{ inputs.accepted_fingerprint }}
+          ACTUAL: ${{ steps.resolve.outputs.fingerprint }}
+        run: |
+          if(!$env:ACCEPTED -or $env:ACCEPTED -cne $env:ACTUAL){throw 'Review fingerprint mismatch. Run test build first, complete manual acceptance, then use its exact fingerprint.'}
+      - name: Apply source portability adapter
+        if: steps.resolve.outputs.skip != 'true'
+        run: python scripts/portable.py work/upstream
+      - uses: actions/setup-go@v6
+        if: steps.resolve.outputs.skip != 'true'
+        with:
+          go-version-file: work/upstream/wox.core/go.mod
+          cache: false
+      - uses: actions/setup-node@v6
+        if: steps.resolve.outputs.skip != 'true'
+        with:
+          node-version: ${{ steps.resolve.outputs.node }}
+      - uses: pnpm/action-setup@v6
+        if: steps.resolve.outputs.skip != 'true'
+        with:
+          version: ${{ steps.resolve.outputs.pnpm }}
+          run_install: false
+      - uses: actions/setup-python@v6
+        if: steps.resolve.outputs.skip != 'true'
+        with:
+          python-version: ${{ steps.resolve.outputs.python }}
+      - uses: actions/setup-dotnet@v5
+        if: steps.resolve.outputs.skip != 'true'
+        with:
+          dotnet-version: ${{ steps.resolve.outputs.dotnet }}
+      - name: Windows compiler and runtime toolchain
+        if: steps.resolve.outputs.skip != 'true'
+        shell: pwsh
+        run: ./scripts/tools.ps1
+      - name: Build from upstream Windows Makefile
+        if: steps.resolve.outputs.skip != 'true'
+        shell: bash
+        working-directory: work/upstream
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          gofmt -w wox.core/util/location.go wox.core/privacy/privacy.go wox.core/updater/updater.go wox.core/main.go wox.core/util/deeplink_windows.go
+          make build FILE_INDEX_SERVICE_PREBUILT=0 WINDOW_HOOK_PREBUILT=0 WINDOW_HOOK_CC32="C:/msys64/mingw32/bin/i686-w64-mingw32-gcc.exe" WINDOW_HOOK_REQUIRE_32=1
+      - name: Compile optional PortableApps launcher and icons
+        if: steps.resolve.outputs.skip != 'true' && inputs.mode != 'NATIVE'
+        shell: pwsh
+        run: ./scripts/launcher.ps1
+      - name: Stage standalone ZIP and corresponding source
+        if: steps.resolve.outputs.skip != 'true'
+        id: stage
+        run: python scripts/build.py stage
+      - name: Execute Windows startup and relocation regression
+        id: smoke
+        if: steps.resolve.outputs.skip != 'true'
+        shell: pwsh
+        run: ./scripts/smoke.ps1
+      - name: Build selected installer with shared package builder
+        id: installer
+        if: steps.resolve.outputs.skip != 'true' && inputs.mode != 'NATIVE'
+        uses: vhick/Portable-Package-Builder@9bf686ec29a46073ca3c27638e62862eb8cc9079 # v1.1.0 / r5
+        with:
+          source-dir: work/stage/WoxPortable.vl
+          output-dir: dist
+          engine: ${{ inputs.engine }}
+          running-exe: App\Wox\Wox.exe
+          package-revision: ${{ steps.resolve.outputs.revision }}
+          timeout-seconds: '900'
+      - name: Verify selected installer
+        if: steps.resolve.outputs.skip != 'true' && inputs.mode != 'NATIVE'
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.installer.outputs.installer-file }}
+          DIGEST: ${{ steps.installer.outputs.installer-sha256 }}
+          APP_ID: ${{ steps.installer.outputs.app-id }}
+        run: ./scripts/installer-check.ps1 -Installer $env:INSTALLER -ExpectedSha $env:DIGEST -AppId $env:APP_ID
+      - name: Final checksum report
+        if: steps.resolve.outputs.skip != 'true'
+        run: python scripts/build.py checksums
+      - name: Dry run publisher
+        if: steps.resolve.outputs.skip != 'true' && inputs.publish
+        uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb # v1.1.1
+        with:
+          files: 'dist/*.zip;dist/*.paf.exe'
+          tag: ${{ steps.stage.outputs.tag }}
+          release-title: Wox Portable ${{ steps.stage.outputs.tag }}
+          tag-prefix: portable-
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'true'
+      - name: Publish production
+        if: steps.resolve.outputs.skip != 'true' && inputs.publish
+        uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb # v1.1.1
+        with:
+          files: 'dist/*.zip;dist/*.paf.exe'
+          tag: ${{ steps.stage.outputs.tag }}
+          release-title: Wox Portable ${{ steps.stage.outputs.tag }}
+          tag-prefix: portable-
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'false'
+      - name: Downloadable test artifacts
+        if: steps.resolve.outputs.skip != 'true' && !inputs.publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wox-portable-TEST-${{ steps.resolve.outputs.fingerprint }}
+          path: |
+            dist/*.zip
+            dist/*.paf.exe
+            dist/*.json
+            dist/SHA256SUMS.txt
+            work/record.json
+          retention-days: 5
+          if-no-files-found: error
+      - name: Preserve separately validated ZIPs after installer failure (test only)
+        if: failure() && steps.smoke.outcome == 'success' && !inputs.publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wox-validated-ZIPs-installer-or-later-step-failed
+          path: |
+            dist/*.zip
+            work/record.json
+          retention-days: 5
+          if-no-files-found: error
+      - name: Preserve diagnostics after failed build
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wox-build-diagnostics
+          path: |
+            work/record.json
+            work/tools.json
+          retention-days: 3
+          if-no-files-found: ignore
