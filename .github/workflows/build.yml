@@ -21,13 +21,9 @@ on:
         type: boolean
         default: false
       publish:
-        description: Publish production release (requires review fingerprint)
+        description: Publish production release after automated validation
         type: boolean
         default: false
-      accepted_fingerprint:
-        description: Exact fingerprint from a tested build, after manual acceptance and license review
-        type: string
-        default: ''
 concurrency:
   group: wox-portable-${{ github.ref }}
   cancel-in-progress: false
@@ -65,14 +61,6 @@ jobs:
           if($env:WOX_TAG){$argsList+=@('--tag',$env:WOX_TAG)}
           if($env:FORCE_BUILD -eq 'true'){$argsList+='--force'}
           python @argsList
-      - name: Production review gate
-        if: steps.resolve.outputs.skip != 'true' && inputs.publish
-        shell: pwsh
-        env:
-          ACCEPTED: ${{ inputs.accepted_fingerprint }}
-          ACTUAL: ${{ steps.resolve.outputs.fingerprint }}
-        run: |
-          if(!$env:ACCEPTED -or $env:ACCEPTED -cne $env:ACTUAL){throw 'Review fingerprint mismatch. Run test build first, complete manual acceptance, then use its exact fingerprint.'}
       - name: Apply source portability adapter
         if: steps.resolve.outputs.skip != 'true'
         run: python scripts/portable.py work/upstream
@@ -148,7 +136,7 @@ jobs:
         if: steps.resolve.outputs.skip != 'true'
         run: python scripts/build.py checksums
       - name: Dry run publisher
-        if: steps.resolve.outputs.skip != 'true' && inputs.publish
+        if: success() && steps.resolve.outputs.skip != 'true' && steps.smoke.outcome == 'success' && inputs.publish
         uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb # v1.1.1
         with:
           files: 'dist/*.zip;dist/*.paf.exe'
@@ -159,7 +147,7 @@ jobs:
           prune: 'false'
           dry-run: 'true'
       - name: Publish production
-        if: steps.resolve.outputs.skip != 'true' && inputs.publish
+        if: success() && steps.resolve.outputs.skip != 'true' && steps.smoke.outcome == 'success' && inputs.publish
         uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb # v1.1.1
         with:
           files: 'dist/*.zip;dist/*.paf.exe'

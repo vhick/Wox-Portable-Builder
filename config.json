@@ -1,6 +1,6 @@
 {
   "upstream":"Wox-launcher/Wox",
-  "revision":"b1r3",
+  "revision":"b1r4",
   "app_id":"WoxPortable.vl",
   "shared":{
     "packager":"9bf686ec29a46073ca3c27638e62862eb8cc9079",

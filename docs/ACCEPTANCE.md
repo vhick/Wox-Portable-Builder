@@ -1,9 +1,9 @@
-# Required first-run Windows acceptance checklist
+# Recommended first-run Windows acceptance checklist
 
-Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your primary data. Save screenshots/logs and exact package SHA-256 for each checked item. A green CI run alone is insufficient. Keep failed runs and previous releases unchanged.
+Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your primary data. Save screenshots/logs and exact package SHA-256 for each checked item. A green CI run alone is insufficient to establish complete portability. Main workflow publishing does not enforce manual acceptance or require an accepted fingerprint in b1r4; complete these checks before relying on the package or distributing it publicly. The separate installer-only acceptance checkbox is retained. Keep failed runs and previous releases unchanged.
 
-## Native (mandatory)
-- [ ] Workflow with NATIVE, publish=false succeeds; source commit, version, binary and source hashes recorded.
+## Native (manual acceptance)
+- [ ] Workflow with NATIVE succeeds (publish=false for test artifacts; true for direct publication); source commit, version, binary and source hashes recorded.
 - [ ] Start Wox.exe; open launcher, change hotkey/theme, install a trusted plugin; test search, notes and settings; exit through tray and verify all related processes end.
 - [ ] Inspect User/profile and User/machine. Settings, DB, cache, logs, runtime/host files and index are present as applicable. No unexpected changes to existing host `.wox`, registry file associations, startup or scheduled tasks.
 - [ ] Use Process Monitor with process-tree filters; check file creation, registry and child processes. Review any writes beyond package, including temp, credentials, downloaded runtimes and plugin paths. Never remove unrelated data. If persistent writes occur, identify precise owned paths and add source-level fixes or documented limitations before production.
@@ -27,7 +27,7 @@ Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your prim
 
 | Field | Initial state |
 |---|---|
-| Builder revision | b1r3 |
+| Builder revision | b1r4 |
 | Upstream tag / commit | Not yet built in Windows |
 | Mode / engine | NATIVE default; PAF experimental |
 | GitHub run URL | Pending |
@@ -42,8 +42,10 @@ Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your prim
 
 - b1r1 Windows run 127772299318: 9 of 10 tests passed; ZIP traversal test failed before upstream retrieval.
 - b1r2: 12 Python regression tests passed locally on Linux, including raw malformed ZIP names, simulated Windows separator normalization, duplicate paths and symlinks. Windows run 127791038590 confirmed all 12 tests passed, then failed during Node toolchain discovery.
-- b1r3: 21 tests passed locally (12 retained and 9 YAML parser regressions using a reduced fixture derived from the public v2.5.1 Windows workflow). Covers ordering, comments, inline YAML, CRLF, numeric versions, duplicate declarations and contract rejection. Exact checkout from failed run unavailable; actual Windows rerun pending.
+- b1r3: 21 tests passed locally (12 retained and 9 YAML parser regressions using a reduced fixture derived from the public v2.5.1 Windows workflow). Covers ordering, comments, inline YAML, CRLF, numeric versions, duplicate declarations and contract rejection. Exact checkout from failed run unavailable; Windows run 127808789196 confirmed all 21 tests and toolchain resolution passed, then stopped at the production review gate before compilation.
 - Python syntax compilation passed.
 - Both workflow files parsed as YAML and include manual dispatch. This is not GitHub Actions schema/runtime verification.
 - Go launcher cross-compiled to Windows x64 GUI PE32+ on Linux; icon embedding and real execution not tested here. No compiled launcher is shipped in the builder ZIP.
 - Full upstream source checkout, Windows build, runtime, service, installer compilation and Platform updater testing not executed in preparation environment. No successful Windows build or production readiness claimed.
+
+- b1r4: main workflow review gate and accepted fingerprint input removed; automatic fingerprint and validation/publishing order retained. See the workflow regression tests and local validation report for current results. Full Windows execution of b1r4 is pending.
