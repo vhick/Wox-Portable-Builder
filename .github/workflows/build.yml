@@ -67,7 +67,7 @@ jobs:
         run: ./scripts/smoke.ps1 -PreflightOnly
       - name: Apply source portability adapter
         if: steps.resolve.outputs.skip != 'true'
-        run: python scripts/portable.py work/upstream
+        run: python scripts/portable.py work/upstream --diagnostics work/portability-source
       - uses: actions/setup-go@v6
         if: steps.resolve.outputs.skip != 'true'
         with:
@@ -194,6 +194,7 @@ jobs:
             work/tools.json
             work/upstream-build-core.yml
             work/source-identity.json
+            work/portability-source/**
             work/smoke */**/machine/log/*.log
             work/relocated */**/machine/log/*.log
           retention-days: 3

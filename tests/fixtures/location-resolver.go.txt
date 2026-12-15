@@ -1,0 +1,58 @@
+// Reduced fixture of v2.5.2 resolver and initialization contract; not complete upstream code.
+package main
+import ("os"; "fmt"; "path/filepath"; "strings")
+const appLockFileName = "wox.lock"
+const appControlTokenFileName = "wox.control.token"
+func GetTestWoxDataDirectoryOverride() string { return os.Getenv("FIXTURE_MACHINE") }
+func GetTestUserDataDirectoryOverride() string { return os.Getenv("FIXTURE_PROFILE") }
+type Location struct { woxDataDirectory, userDataDirectory string; portableUserData bool }
+func (l *Location) refreshDerivedPaths() {}
+func portableUserDataDirectory() (string, bool) { return "", false }
+func ResolveWoxDataDirectory() (string, error) {
+    if override := GetTestWoxDataDirectoryOverride(); override != "" {
+        return override, nil
+    }
+    dirname, err := os.UserHomeDir()
+    if err != nil {
+        return "", fmt.Errorf("failed to get user home dir: %w", err)
+    }
+    return filepath.Join(dirname, ".wox"), nil
+}
+func ResolveAppLockPath() (string, error) {
+    woxDataDirectory, err := ResolveWoxDataDirectory()
+    if err != nil { return "", err }
+    return filepath.Join(woxDataDirectory, appLockFileName), nil
+}
+func ResolveAppControlTokenPath() (string, error) {
+    woxDataDirectory, err := ResolveWoxDataDirectory()
+    if err != nil { return "", err }
+    return filepath.Join(woxDataDirectory, appControlTokenFileName), nil
+}
+func (l *Location) Init() error {
+    woxDataDirectory, err := ResolveWoxDataDirectory()
+    if err != nil { return err }
+    l.woxDataDirectory = woxDataDirectory
+    l.portableUserData = false
+    userDataDirectoryOverride := GetTestUserDataDirectoryOverride()
+    if userDataDirectoryOverride != "" {
+        l.userDataDirectory = userDataDirectoryOverride
+    } else if portableDir, ok := portableUserDataDirectory(); ok {
+        l.userDataDirectory = portableDir
+        l.portableUserData = true
+    } else {
+        l.userDataDirectory = filepath.Join(l.woxDataDirectory, "wox-user")
+    }
+    l.refreshDerivedPaths()
+    return nil
+}
+func main() {
+    var l Location
+    if err := l.Init(); err != nil { panic(err) }
+    lock, err := ResolveAppLockPath(); if err != nil { panic(err) }
+    token, err := ResolveAppControlTokenPath(); if err != nil { panic(err) }
+    fmt.Println(l.woxDataDirectory)
+    fmt.Println(l.userDataDirectory)
+    fmt.Println(lock)
+    fmt.Println(token)
+    fmt.Println(l.portableUserData)
+}

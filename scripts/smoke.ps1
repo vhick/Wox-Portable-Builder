@@ -23,20 +23,38 @@ function Stop-Owned([string]$exe){
   }
   if(@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $exe).Count){throw 'Wox process still running'}
 }
+# The shared resolver contract has two early control files (v2.5.2 onward).
+# Select by the checked-out source, not the release number. Older builds retain their test.
+$locationSource=Join-Path $root 'upstream/wox.core/util/location.go'
+$requireControlFiles=(Test-Path -LiteralPath $locationSource) -and [bool](Select-String -LiteralPath $locationSource -SimpleMatch 'func ResolveAppControlTokenPath()' -Quiet)
 function Start-And-Check([string]$entry,[string]$binary,[string]$user){
   $binary=[IO.Path]::GetFullPath($binary)
   try{
+    if($requireControlFiles){
+      # Remove only stale control files in the isolated smoke copy, never in the staged package or real profile.
+      foreach($name in @('wox.lock','wox.control.token')){
+        $control=Join-Path $user "machine/$name"
+        if(Test-Path -LiteralPath $control -PathType Leaf){Remove-Item -LiteralPath $control -Force}
+      }
+    }
     $p=Start-Process -FilePath $entry -WorkingDirectory (Split-Path $entry) -PassThru
     $ok=$false
     for($i=0;$i -lt 45;$i++){
       Start-Sleep -Seconds 2
       $db=@(Get-ChildItem "$user/profile" -Recurse -File -Filter '*.db' -ErrorAction SilentlyContinue)
-      if((@(Get-ChildItem "$user/machine/log" -File -Filter "*.log" -ErrorAction SilentlyContinue).Count -gt 0) -and $db.Count -and @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $binary).Count){$ok=$true;break}
+      $controlReady=$true
+      if($requireControlFiles){
+        foreach($name in @('wox.lock','wox.control.token')){
+          $control=Get-Item -LiteralPath (Join-Path $user "machine/$name") -ErrorAction SilentlyContinue
+          if(!$control -or $control.PSIsContainer -or $control.Length -le 0){$controlReady=$false}
+        }
+      }
+      if($controlReady -and (@(Get-ChildItem "$user/machine/log" -File -Filter "*.log" -ErrorAction SilentlyContinue).Count -gt 0) -and $db.Count -and @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $binary).Count){$ok=$true;break}
     }
     if(!$ok){
       $logCount=@(Get-ChildItem "$user/machine/log" -File -Filter '*.log' -ErrorAction SilentlyContinue).Count
       $processCount=@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $binary).Count
-      Write-Host "Runtime smoke: logs=$logCount databases=$($db.Count) liveProcesses=$processCount path=$user"
+      Write-Host "Runtime smoke: logs=$logCount databases=$($db.Count) liveProcesses=$processCount controlReady=$controlReady path=$user"
       throw 'Runtime smoke failed: missing log/database or no live process; inspect diagnostic logs'
     }
     if(@(Get-ChildItem "$smokeProfile/.wox" -Force).Count -ne 1 -or (Get-Content "$smokeProfile/.wox/vl-host-sentinel.txt" -Raw) -ne 'unrelated host data'){throw 'Unexpected host .wox changes'}

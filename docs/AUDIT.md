@@ -1,6 +1,6 @@
 # Wox source and portability audit — 4 December 2026
 
-Audit target: [v2.5.1](https://github.com/Wox-launcher/Wox/releases/tag/v2.5.1), published 3 December 2026. Latest stable observed, not hardcoded in resolver. The source is GPL-3.0; official signed executable cannot satisfy all-data portability by itself. This builder recompiles rather than modifying official binaries. It is unsigned and independent. Source review was via web-accessible files, not a full locally checked-out dependency/registry inventory. Network access to GitHub from the build-kit preparation environment was unavailable.
+Audit target: [v2.5.1](https://github.com/Wox-launcher/Wox/releases/tag/v2.5.1), published 3 December 2026. Historical baseline, not hardcoded in resolver. The source is GPL-3.0; official signed executable cannot satisfy all-data portability by itself. This builder recompiles rather than modifying official binaries. It is unsigned and independent. Source review was via web-accessible files, not a full locally checked-out dependency/registry inventory. Network access to GitHub from the build-kit preparation environment was unavailable.
 
 | Area / source | Finding | Adaptation / limitation |
 |---|---|---|
@@ -25,3 +25,9 @@ Audit target: [v2.5.1](https://github.com/Wox-launcher/Wox/releases/tag/v2.5.1),
 ## License and security review
 
 The source ZIP includes patched tracked upstream tree, builder source, license and record. This does not itself prove completeness of corresponding source for third-party dependencies and downloaded assets: before public distribution review dependency licenses, notices, generated build inputs, applicable GPL corresponding-source obligations, and any installer/trademark terms. Include additional corresponding source or legally valid offers where needed. Do not publish if redistribution is not permitted. The builder source is GPL-3.0-only; upstream licenses retain their terms. Review Windows security prompts, no antivirus bypass or hidden administrative action. No binary signing is included. Public repositories publish publicly; private releases remain private.
+
+## v2.5.2 update audit — 15 December 2026
+
+The supplied failed run 133695787424 resolved v2.5.2 at eb94fc25e73f3f5b8f08eaa2873ff05ebcb42c00. The upstream [location source](https://github.com/Wox-launcher/Wox/blob/v2.5.2/wox.core/util/location.go) moves machine-root discovery to ResolveWoxDataDirectory, which still defaults to the host home `.wox`. Both early lock and control-token lookups use this function. The [installation guide](https://www.woxlauncher.com/guide/installation.html) still documents machine data outside the portable profile. b1r6 redirects that resolver, preserves test overrides, and maintains User/profile and User/machine. The previous source contract remains supported. Privacy, supervisor, updater and protocol patches remain unchanged. [Startup source](https://github.com/Wox-launcher/Wox/blob/v2.5.2/wox.core/main.go) confirms the control files are written during startup. Smoke checks now require fresh nonempty copies in the isolated test machine directory when the shared resolver is present. No token contents are printed.
+
+The [release notes](https://github.com/Wox-launcher/Wox/releases/tag/v2.5.2) introduce sandboxed plugins, Notes migration and indexing fixes; test these individually on a backed-up copy. The source review is limited to relevant web-accessible files; no full local checkout or Windows execution. The Windows service remains a documented exception.

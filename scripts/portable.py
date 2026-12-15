@@ -1,6 +1,6 @@
 """Fail-closed adapter for the audited Wox Go layout. No host environment changes."""
 from pathlib import Path
-import re, sys
+import re
 
 MARK = '// VL portable distribution adapter v1'
 
@@ -28,23 +28,66 @@ func VLPortableRoot() (string, error) {
 }
 '''
 
+# Two audited contracts: the original inline home lookup and the shared
+# resolver introduced upstream in v2.5.2. Select by structure, not version.
+RESOLVER_SIGNATURE = r'^func ResolveWoxDataDirectory\(\) \(string, error\) \{'
+RESOLVER_BODY = (RESOLVER_SIGNATURE + r'\s*if override := GetTestWoxDataDirectoryOverride\(\); override != "" \{\s*return override, nil\s*\}'
+    r'\s*dirname, err := os\.UserHomeDir\(\)\s*if err != nil \{\s*return "", fmt\.Errorf\("failed to get user home dir: %w", err\)\s*\}'
+    r'\s*return filepath\.Join\(dirname, "\.wox"\), nil\s*\}')
+RESOLVER_PATCH = r'''func ResolveWoxDataDirectory() (string, error) {
+    if override := GetTestWoxDataDirectoryOverride(); override != "" {
+        return override, nil
+    }
+    vlRoot, err := VLPortableRoot()
+    if err != nil {
+        return "", fmt.Errorf("portable root: %w", err)
+    }
+    return filepath.Join(vlRoot, "machine"), nil
+}'''
+
+# Require both early path resolvers to delegate to the same machine root.
+def verify_early_paths(s):
+    for name, filename in [('ResolveAppLockPath', 'appLockFileName'), ('ResolveAppControlTokenPath', 'appControlTokenFileName')]:
+        pattern = (rf'^func {name}\(\) \(string, error\) \{{\s*woxDataDirectory, err := ResolveWoxDataDirectory\(\)'
+                   rf'\s*if err != nil \{{\s*return "", err\s*\}}\s*return filepath\.Join\(woxDataDirectory, {filename}\), nil\s*\}}')
+        if len(re.findall(pattern, s, re.M)) != 1:
+            raise ValueError(f'PORTABILITY_CONTRACT_CHANGED: {name} must use shared machine resolver')
+
+
 def patch_location(s):
+    shared = bool(re.search(RESOLVER_SIGNATURE, s, re.M))
     if MARK in s:
         if 'filepath.Join(vlRoot, "machine")' not in s or 'filepath.Join(vlRoot, "profile")' not in s:
             raise ValueError('Partial prior patch')
+        if shared:
+            verify_early_paths(s)
+            if len(re.findall(re.escape(RESOLVER_PATCH), s)) != 1:
+                # Accept gofmt/CRLF differences, but not changed statements.
+                normalized = lambda t: re.sub(r'\s+', '', t)
+                if normalized(RESOLVER_PATCH) not in normalized(s):
+                    raise ValueError('Partial prior resolver patch')
         return s
-    # Preserve explicit upstream test overrides; production cannot fall back to host.
-    s = replace(s, r'func \(l \*Location\) Init\(\) error \{\s*dirname, err := os\.UserHomeDir\(\)\s*if err != nil \{\s*return fmt\.Errorf\("failed to get user home dir: %w", err\)\s*\}', '''func (l *Location) Init() error {
+    if shared:
+        verify_early_paths(s)
+        s = replace(s, RESOLVER_BODY, RESOLVER_PATCH, 'shared machine resolver')
+        s = replace(s, r'func \(l \*Location\) Init\(\) error \{\s*woxDataDirectory, err := ResolveWoxDataDirectory\(\)\s*if err != nil \{\s*return err\s*\}',
+            '''func (l *Location) Init() error {
+    vlRoot, err := VLPortableRoot()
+    if err != nil { return fmt.Errorf("portable root: %w", err) }
+    woxDataDirectory, err := ResolveWoxDataDirectory()
+    if err != nil { return err }''', 'resolver-based location initialization')
+    else:
+        # Original b1r5 contract, preserved for known-good releases.
+        s = replace(s, r'func \(l \*Location\) Init\(\) error \{\s*dirname, err := os\.UserHomeDir\(\)\s*if err != nil \{\s*return fmt\.Errorf\("failed to get user home dir: %w", err\)\s*\}', '''func (l *Location) Init() error {
     vlRoot, err := VLPortableRoot()
     if err != nil { return fmt.Errorf("portable root: %w", err) }''', 'location initialization')
-    s = replace(s, r'woxDataDirectory = path\.Join\(dirname, "\.wox"\)', 'woxDataDirectory = filepath.Join(vlRoot, "machine")', 'machine root')
-    # Replace the complete selection block, leaving downstream initialization intact.
-    s = replace(s, r'(?s)\} else if portableDir, ok := portableUserDataDirectory\(\); ok \{.*?\n\s*\}\n\s*l\.refreshDerivedPaths\(\)', '''} else {
+        s = replace(s, r'woxDataDirectory = path\.Join\(dirname, "\.wox"\)', 'woxDataDirectory = filepath.Join(vlRoot, "machine")', 'machine root')
+    # Keep explicit test profile override. Production cannot fall back to host.
+    s = replace(s, r'(?s)\} else if portableDir, ok := portableUserDataDirectory\(\); ok \{.*?\r?\n\s*\}\r?\n\s*l\.refreshDerivedPaths\(\)', '''} else {
         l.userDataDirectory = filepath.Join(vlRoot, "profile")
         l.portableUserData = true
     }
     l.refreshDerivedPaths()''', 'profile selection')
-    # errors package may be used by ExpandHomeDir; all original helper functions retained.
     return s + '\n' + HELPER
 
 def patch_privacy(s):
@@ -83,9 +126,16 @@ PATCHES = {'util/location.go':patch_location, 'privacy/privacy.go':patch_privacy
            'updater/updater.go':patch_updater, 'main.go':patch_main,
            'util/deeplink_windows.go':patch_deeplink}
 
-def apply(root):
+def apply(root, diagnostics=None):
     changes = PATCHES
     prepared = {}
+    if diagnostics is not None:
+        for name in changes:
+            p = root/'wox.core'/name
+            if p.is_file():
+                snapshot = diagnostics / name
+                snapshot.parent.mkdir(parents=True, exist_ok=True)
+                snapshot.write_bytes(p.read_bytes())
     for name, fn in changes.items():
         p = root/'wox.core'/name
         old = p.read_text(encoding='utf-8')
@@ -95,4 +145,10 @@ def apply(root):
     for p, new in prepared.items(): p.write_text(new, encoding='utf-8', newline='\n')
     print('Portable source contracts matched:', ', '.join(changes))
 
-if __name__ == '__main__': apply(Path(sys.argv[1]))
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('root', type=Path)
+    parser.add_argument('--diagnostics', type=Path)
+    args = parser.parse_args()
+    apply(args.root, args.diagnostics)
