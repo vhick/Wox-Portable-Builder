@@ -23,12 +23,42 @@ function Stop-Owned([string]$exe){
   }
   if(@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $exe).Count){throw 'Wox process still running'}
 }
-# The shared resolver contract has two early control files (v2.5.2 onward).
-# Select by the checked-out source, not the release number. Older builds retain their test.
-$locationSource=Join-Path $root 'upstream/wox.core/util/location.go'
-$requireControlFiles=(Test-Path -LiteralPath $locationSource) -and [bool](Select-String -LiteralPath $locationSource -SimpleMatch 'func ResolveAppControlTokenPath()' -Quiet)
+# Match wox.core/internal/localipc/ipc_windows.go. The SID and normalized
+# machine directory define the Windows instance, including after relocation.
+function Get-InstancePipe([string]$machine) {
+  $normalized=[IO.Path]::GetFullPath($machine).ToLowerInvariant()
+  $bytes=[Text.Encoding]::UTF8.GetBytes($normalized)
+  $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,24).ToLowerInvariant()
+  $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  return "Wox-$sid-$digest-instance"
+}
+function Test-InstancePipe([string]$name) {
+  # Open and close without sending a command, like the upstream presence test.
+  $client=[IO.Pipes.NamedPipeClientStream]::new('.', $name, [IO.Pipes.PipeDirection]::InOut)
+  try {
+    $client.Connect(250)
+    return $client.IsConnected
+  } catch [TimeoutException] {
+    return $false
+  } catch [IO.IOException] {
+    return $false
+  } finally {
+    $client.Dispose()
+  }
+}
+function Assert-Forwarding([string]$binary, [string]$pipeName) {
+  # Use the actual binary so the exit code belongs to Wox, even in PAF mode.
+  $before=@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $binary | ForEach-Object { $_.ProcessId })
+  $second=Start-Process -FilePath $binary -WorkingDirectory (Split-Path $binary) -PassThru
+  if(!$second.WaitForExit(25000)){throw 'Second launch did not exit after forwarding'}
+  if($second.ExitCode -ne 0){throw "Instance forwarding failed (exit $($second.ExitCode))"}
+  $remaining=@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $binary -and $before -contains $_.ProcessId })
+  if(!$remaining.Count -or !(Test-InstancePipe $pipeName)){throw 'Original Wox instance unavailable after second launch'}
+  Write-Host 'Portable Windows pipe and second launch passed.'
+}
 function Start-And-Check([string]$entry,[string]$binary,[string]$user){
   $binary=[IO.Path]::GetFullPath($binary)
+  if($requirePipe){$pipeName=Get-InstancePipe (Join-Path $user 'machine')}
   try{
     if($requireControlFiles){
       # Remove only stale control files in the isolated smoke copy, never in the staged package or real profile.
@@ -49,13 +79,23 @@ function Start-And-Check([string]$entry,[string]$binary,[string]$user){
           if(!$control -or $control.PSIsContainer -or $control.Length -le 0){$controlReady=$false}
         }
       }
+      if($requirePipe){$controlReady=Test-InstancePipe $pipeName}
       if($controlReady -and (@(Get-ChildItem "$user/machine/log" -File -Filter "*.log" -ErrorAction SilentlyContinue).Count -gt 0) -and $db.Count -and @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $binary).Count){$ok=$true;break}
     }
     if(!$ok){
       $logCount=@(Get-ChildItem "$user/machine/log" -File -Filter '*.log' -ErrorAction SilentlyContinue).Count
       $processCount=@(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $binary).Count
-      Write-Host "Runtime smoke: logs=$logCount databases=$($db.Count) liveProcesses=$processCount controlReady=$controlReady path=$user"
+      Write-Host "Runtime smoke: logs=$logCount databases=$($db.Count) liveProcesses=$processCount controlReady=$controlReady path=$user model=$($r.startup_model)"
       throw 'Runtime smoke failed: missing log/database or no live process; inspect diagnostic logs'
+    }
+    if($requirePipe){
+      Assert-Forwarding $binary $pipeName
+      # Tests start with an empty profile. Never enable the API or read its secrets.
+      foreach($file in @('wox.control.port','wox.control.token','wox.lock')){
+        if(Test-Path -LiteralPath (Join-Path $user "machine/$file")){
+          throw "Unexpected $file in clean pipe-mode profile with developer API off"
+        }
+      }
     }
     if(@(Get-ChildItem "$smokeProfile/.wox" -Force).Count -ne 1 -or (Get-Content "$smokeProfile/.wox/vl-host-sentinel.txt" -Raw) -ne 'unrelated host data'){throw 'Unexpected host .wox changes'}
   }finally{Stop-Owned $binary}
@@ -79,9 +119,22 @@ if($PreflightOnly){
       (Get-Content "$smokeProfile/.wox/vl-host-sentinel.txt" -Raw) -ne 'unrelated host data'){
     throw 'Smoke preflight failed: isolated profile setup mismatch'
   }
+  $sample=Get-InstancePipe 'C:\Wox Test\User\machine'
+  if($sample -notlike 'Wox-*-d8805865678146f551353360-instance'){throw 'Pipe path normalization failed'}
+  $probeName="VL-Smoke-$([Guid]::NewGuid())"
+  $probe=[IO.Pipes.NamedPipeServerStream]::new($probeName)
+  try {
+    if(!(Test-InstancePipe $probeName)){throw 'Local pipe probe failed'}
+  } finally {
+    $probe.Dispose()
+  }
   Write-Host 'PowerShell smoke preflight passed (isolated profile and registry snapshot; no application execution).'
   return
 }
+if($r.startup_model -notin @('inline','lock-files','windows-pipe')){throw 'Missing or unknown startup model in build record'}
+$requireControlFiles=$r.startup_model -eq 'lock-files'
+$requirePipe=$r.startup_model -eq 'windows-pipe'
+Write-Host "Testing Wox startup model $($r.startup_model)"
 $roots=@(Get-ChildItem work/stage -Directory)
 if(!$roots.Count){throw 'No staged packages to validate'}
 foreach($pkg in $roots){

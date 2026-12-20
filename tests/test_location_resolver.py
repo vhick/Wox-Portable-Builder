@@ -57,9 +57,9 @@ class ResolverTests(unittest.TestCase):
         self.assertIn('--diagnostics work/portability-source',named['Apply source portability adapter']['run'])
         self.assertIn('work/portability-source/**',named['Preserve diagnostics after failed build']['with']['path'])
 
-    def test_smoke_requires_fresh_control_files_for_shared_resolver(self):
+    def test_smoke_requires_fresh_control_files_for_lock_model(self):
         s=(ROOT/'scripts/smoke.ps1').read_text()
-        self.assertIn("'func ResolveAppControlTokenPath()'",s)
+        self.assertIn("$requireControlFiles=$r.startup_model -eq 'lock-files'",s)
         self.assertIn("@('wox.lock','wox.control.token')",s)
         self.assertIn('if($controlReady -and',s)
         self.assertIn('if(!$control -or $control.PSIsContainer -or $control.Length -le 0)',s)

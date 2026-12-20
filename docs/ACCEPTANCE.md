@@ -1,8 +1,12 @@
 # Recommended first-run Windows acceptance checklist
 
-Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your primary data. Save screenshots/logs and exact package SHA-256 for each checked item. A green CI run alone is insufficient to establish complete portability. Main workflow publishing does not enforce manual acceptance or require an accepted fingerprint in b1r6; complete these checks before relying on the package or distributing it publicly. The separate installer-only acceptance checkbox is retained. Keep failed runs and previous releases unchanged.
+Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your primary data. Save screenshots/logs and exact package SHA-256 for each checked item. A green CI run alone is insufficient to establish complete portability. Main workflow publishing does not enforce manual acceptance or require an accepted fingerprint in b1r7; complete these checks before relying on the package or distributing it publicly. The separate installer-only acceptance checkbox is retained. Keep failed runs and previous releases unchanged.
 
 ## Native (manual acceptance)
+
+- [ ] On a fresh v2.5.3 profile leave the developer API off. Verify second launch activates the original window and no new lock, port or token file appears. Repeat after moving the closed directory.
+- [ ] If you use the developer API, test only in a disposable profile. Confirm the token and active port file stay under `User/machine`. Disable the API and check that the advertised port file disappears. A token can remain. Never print or share it.
+- [ ] Repeat with a copy of the closed v2.5.2 profile. Leave any legacy files untouched. Check search and settings after restarting and keep the original data for rollback.
 - [ ] Workflow with NATIVE succeeds (publish=false for test artifacts; true for direct publication); source commit, version, binary and source hashes recorded.
 - [ ] Start Wox.exe; open launcher, change hotkey/theme, install a trusted plugin; test search, notes and settings; exit through tray and verify all related processes end.
 - [ ] Inspect User/profile and User/machine. Settings, DB, cache, logs, runtime/host files and index are present as applicable. No unexpected changes to existing host `.wox`, registry file associations, startup or scheduled tasks.
@@ -27,8 +31,8 @@ Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your prim
 
 | Field | Initial state |
 |---|---|
-| Builder revision | b1r6 |
-| Upstream tag / commit | v2.5.2 / eb94fc25e73f3f5b8f08eaa2873ff05ebcb42c00; Windows execution pending |
+| Builder revision | b1r7 |
+| Upstream tag / commit | v2.5.3 / d314a84e31496f60421b9d1ac1806409d75e3b02 (Windows execution pending) |
 | Mode / engine | NATIVE default; PAF experimental |
 | GitHub run URL | Pending |
 | Test fingerprint / package digest | Pending |
@@ -52,4 +56,6 @@ Use a disposable Windows 11 x64 VM and a clean profile. Do not test on your prim
 
 - b1r5: local profile variable renamed, early PowerShell setup preflight added, registry missing-key handling corrected, no-package staging rejected and synthetic smoke logs retained on failure. See `VALIDATION-b1r5.md`. User subsequently confirmed b1r5 native operation and application directory containment except service.
 
-- b1r6: see `VALIDATION-b1r6.md`. Windows build/runtime pending. Test fresh lock and control token under `User/machine`, sandboxed plugins, relocated profiles, index and Notes migration on a backed-up copy.
+- b1r6: see `VALIDATION-b1r6.md`. User confirmed v2.5.2 native operation. For that version only, test fresh lock and control token under `User/machine`, sandboxed plugins, relocated profiles, index and Notes migration on a backed-up copy.
+
+- b1r7 adds the Windows pipe and opt-in API checks. See [the validation report](VALIDATION-b1r7.md) for the scope of local testing.

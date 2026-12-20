@@ -45,22 +45,100 @@ RESOLVER_PATCH = r'''func ResolveWoxDataDirectory() (string, error) {
     return filepath.Join(vlRoot, "machine"), nil
 }'''
 
-# Require both early path resolvers to delegate to the same machine root.
+# Identify the upstream startup model by its source, independent of the tag.
+# In the pipe model the API is opt-in. A new profile need not have any token.
+PIPE_FILES = ('instance.go', 'internal/localipc/ipc_windows.go', 'developerapi/server.go')
+LEGACY_HELPERS = (('ResolveAppLockPath', 'appLockFileName', 'wox.lock'),
+                  ('ResolveAppControlTokenPath', 'appControlTokenFileName', 'wox.control.token'))
+PIPE_HELPERS = (('ResolveDeveloperTokenPath', 'developerTokenFileName', 'wox.control.token'),)
+
+
+def require_once(source, pattern, reason):
+    if len(re.findall(pattern, source, re.M)) != 1:
+        raise ValueError('PORTABILITY_CONTRACT_CHANGED: ' + reason)
+
+
 def verify_early_paths(s):
-    for name, filename in [('ResolveAppLockPath', 'appLockFileName'), ('ResolveAppControlTokenPath', 'appControlTokenFileName')]:
+    # Only accept complete, known sets. A missing old helper alone is never
+    # sufficient evidence that the release switched to the pipe protocol.
+    helpers = LEGACY_HELPERS + PIPE_HELPERS
+    found = {name for name, _, _ in helpers if re.search(rf'^func\s+{name}\s*\(', s, re.M)}
+    if found == {name for name, _, _ in LEGACY_HELPERS}:
+        expected, model = LEGACY_HELPERS, 'lock-files'
+    elif found == {'ResolveDeveloperTokenPath'}:
+        expected, model = PIPE_HELPERS, 'windows-pipe'
+    else:
+        raise ValueError(f'PORTABILITY_CONTRACT_CHANGED: unknown or mixed startup helpers {sorted(found)}')
+    if model == 'windows-pipe':
+        require_once(s, r'^[ \t]*l\.woxDataDirectory = woxDataDirectory[ \t]*\r?$',
+                     'Location.Init must retain the resolved machine directory')
+    for name, filename, value in expected:
+        # Fresh lock-file names are checked at runtime in the old layout. In
+        # the pipe layout opt-in is off, so verify the token filename here.
+        if model == 'windows-pipe':
+            require_once(s, rf'^[ \t]*(?:const[ \t]+)?{filename}\s*=\s*"{re.escape(value)}"[ \t]*\r?$',
+                         f'{filename} changed')
         pattern = (rf'^func {name}\(\) \(string, error\) \{{\s*woxDataDirectory, err := ResolveWoxDataDirectory\(\)'
                    rf'\s*if err != nil \{{\s*return "", err\s*\}}\s*return filepath\.Join\(woxDataDirectory, {filename}\), nil\s*\}}')
-        if len(re.findall(pattern, s, re.M)) != 1:
-            raise ValueError(f'PORTABILITY_CONTRACT_CHANGED: {name} must use shared machine resolver')
+        require_once(s, pattern, f'{name} must use shared machine resolver')
+    return model
+
+
+def startup_model(location):
+    if re.search(RESOLVER_SIGNATURE, location, re.M):
+        return verify_early_paths(location)
+    if re.search(r'^func\s+Resolve(?:WoxDataDirectory|AppLockPath|AppControlTokenPath|DeveloperTokenPath)\b', location, re.M):
+        raise ValueError('PORTABILITY_CONTRACT_CHANGED: unrecognized resolver declaration')
+    return 'inline'
+
+
+def verify_windows_startup(core):
+    """Cross-check IPC and API consumers. These files stay stock upstream."""
+    model = startup_model((core/'util/location.go').read_text(encoding='utf-8'))
+    if model != 'windows-pipe':
+        return model
+
+    def read(name):
+        path = core/name
+        if not path.is_file():
+            raise ValueError(f'PORTABILITY_CONTRACT_CHANGED: missing {name}')
+        return re.sub(r'^[ \t]*//.*$', '', path.read_text(encoding='utf-8'), flags=re.M)
+
+    instance, ipc, api = map(read, PIPE_FILES)
+    main = read('main.go')
+    for function, call in [('prepareStartupSession', 'Listen'), ('forwardLaunch', 'Dial')]:
+        require_once(instance,
+                     rf'^func {function}\([^\n]*\{{\s*dir, err := util\.ResolveWoxDataDirectory\(\)'
+                     rf'\s*if err != nil \{{\s*return (?:nil, )?err\s*\}}\s*'
+                     rf'(?:for [^\n]*\{{\s*)?\w+, \w+ := localipc\.{call}\(dir, "instance"\)',
+                     f'instance.go {function} must use portable machine directory')
+    require_once(instance, r'if conn, dialErr := localipc\.Dial\(dir, "instance"\); dialErr == nil \{',
+                 'secondary instance detection changed')
+    require_once(ipc, r'hash := sha256\.Sum256\(\[\]byte\(strings\.ToLower\(filepath\.Clean\(dataDir\)\)\)\)',
+                 'Windows pipe path binding changed')
+    require_once(ipc, re.escape(r'return fmt.Sprintf(`\\.\pipe\Wox-%s-%x-%s`, sid, hash[:12], service), sid, nil'),
+                 'Windows pipe identity changed')
+    require_once(main, r'primary, err := prepareStartupSession\(ctx, supervisor\.GetManager\(\)\.IsChildArg\(os\.Args\)\)',
+                 'primary instance startup changed')
+    require_once(main, r'if primary == nil \{\s*if err := forwardLaunch\(startupDeepLinks\); err != nil \{',
+                 'second launch forwarding changed')
+    require_once(main, r'if browserbridge\.IsHostInvocation\(os\.Args\[1:\]\) \{\s*dir, err := util\.ResolveWoxDataDirectory\(\)\s*if err != nil \|\| browserbridge\.RunHost\(dir\) != nil',
+                 'browser host root changed')
+    require_once(api, r'if privacy\.IsEnabled\(\) \|\| !cfg\.DeveloperAPIEnabled\.Get\(\) \{\s*return nil\s*\}',
+                 'developer API opt-in changed')
+    require_once(api, r'func loadToken\(rotate bool\) \(string, error\) \{\s*path, err := util\.ResolveDeveloperTokenPath\(\)',
+                 'API token must use portable machine resolver')
+    require_once(api, r'func portFilePath\(\) string \{\s*return filepath\.Join\(util\.GetLocation\(\)\.GetWoxDataDirectory\(\), "wox\.control\.port"\)\s*\}',
+                 'API port must use portable machine directory')
+    return model
 
 
 def patch_location(s):
-    shared = bool(re.search(RESOLVER_SIGNATURE, s, re.M))
+    shared = startup_model(s) != 'inline'
     if MARK in s:
         if 'filepath.Join(vlRoot, "machine")' not in s or 'filepath.Join(vlRoot, "profile")' not in s:
             raise ValueError('Partial prior patch')
         if shared:
-            verify_early_paths(s)
             if len(re.findall(re.escape(RESOLVER_PATCH), s)) != 1:
                 # Accept gofmt/CRLF differences, but not changed statements.
                 normalized = lambda t: re.sub(r'\s+', '', t)
@@ -68,7 +146,6 @@ def patch_location(s):
                     raise ValueError('Partial prior resolver patch')
         return s
     if shared:
-        verify_early_paths(s)
         s = replace(s, RESOLVER_BODY, RESOLVER_PATCH, 'shared machine resolver')
         s = replace(s, r'func \(l \*Location\) Init\(\) error \{\s*woxDataDirectory, err := ResolveWoxDataDirectory\(\)\s*if err != nil \{\s*return err\s*\}',
             '''func (l *Location) Init() error {
@@ -130,16 +207,20 @@ def apply(root, diagnostics=None):
     changes = PATCHES
     prepared = {}
     if diagnostics is not None:
-        for name in changes:
+        for name in (*changes, *PIPE_FILES):
             p = root/'wox.core'/name
             if p.is_file():
                 snapshot = diagnostics / name
                 snapshot.parent.mkdir(parents=True, exist_ok=True)
                 snapshot.write_bytes(p.read_bytes())
+    model = verify_windows_startup(root/'wox.core')
+    print('Wox startup model:', model, flush=True)
     for name, fn in changes.items():
         p = root/'wox.core'/name
         old = p.read_text(encoding='utf-8')
         new = fn(old)
+        if fn is patch_location and startup_model(new) != model:
+            raise ValueError('Portable patch changed the upstream startup model')
         if fn(new) != new: raise ValueError('Non-idempotent patch')
         prepared[p] = new
     for p, new in prepared.items(): p.write_text(new, encoding='utf-8', newline='\n')

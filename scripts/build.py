@@ -2,7 +2,7 @@
 import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, time, urllib.request, urllib.error, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from portable import PATCHES
+from portable import PATCHES, verify_windows_startup
 
 ROOT=Path(__file__).resolve().parents[1]
 WORK=ROOT/'work'; SRC=WORK/'upstream'; DIST=ROOT/'dist'; CONFIG=json.loads((ROOT/'config.json').read_text())
@@ -111,6 +111,7 @@ def stage(a):
     candidates=[p for p in (SRC/'release').glob('*.exe') if re.fullmatch(r'wox[-_.].*(?:windows|win).*(?:amd64|x64).*\.exe',p.name,re.I)]
     if len(candidates)!=1: raise ValueError('Ambiguous/missing Windows release output: '+str(candidates))
     binary=candidates[0]; pe(binary)
+    r['startup_model']=verify_windows_startup(SRC/'wox.core')
     r['binary_sha256']=sha(binary); r['toolchain']=json.loads((WORK/'tools.json').read_text()); r['validation']='source-patched, compiled, static PE; runtime report separate'
     # Complete corresponding source from the exact patched tracked tree, plus builder inputs.
     for rel in ('wox.core/'+name for name in PATCHES):
